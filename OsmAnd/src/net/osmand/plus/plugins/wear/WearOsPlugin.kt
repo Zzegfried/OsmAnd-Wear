@@ -24,6 +24,7 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
     val watchInitialZoom = registerIntPreference("wear_watch_initial_zoom_offset", 0).makeProfile()
     val watchRuler = registerBooleanPreference("wear_watch_ruler", true).makeProfile()
     val watchClock = registerBooleanPreference("wear_watch_clock", true).makeProfile()
+    val watchMotionGestures = registerBooleanPreference("wear_watch_motion_gestures", false).makeProfile()
     val watchRecordingControls = registerBooleanPreference("wear_watch_recording_controls", true).makeGlobal()
     /** Diagnostic logging of the watch link on both devices; the watch follows this setting. */
     val diagnosticLogging = registerBooleanPreference("wear_diagnostic_logging", false).makeGlobal()
@@ -115,6 +116,7 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
         }
         fun rulerEnabled(app: OsmandApplication) = plugin()?.watchRuler?.getModeValue(app.settings.applicationMode) ?: true
         fun clockEnabled(app: OsmandApplication) = plugin()?.watchClock?.getModeValue(app.settings.applicationMode) ?: true
+        fun motionGesturesEnabled(app: OsmandApplication) = plugin()?.watchMotionGestures?.getModeValue(app.settings.applicationMode) ?: false
         fun recordingControlsEnabled() = plugin()?.watchRecordingControls?.get() ?: true
         const val LOCATION_SERVICE = "net.osmand.plus.plugins.wear.WearLocationService"
         @Volatile internal var pendingLocation: Pair<String, UUID>? = null

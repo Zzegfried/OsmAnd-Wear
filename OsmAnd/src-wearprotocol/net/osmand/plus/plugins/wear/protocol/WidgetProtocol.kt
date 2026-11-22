@@ -65,7 +65,9 @@ object WidgetProtocol {
 
     data class Snapshot(val id: UUID, val status: Int, val capturedUtc: Long = 0,
         val rows: List<Row> = emptyList(), val recordingState: Int = INACTIVE,
-        val startupDialog: Boolean = true, val recordingControlsAllowed: Boolean = true) {
+        val startupDialog: Boolean = true, val recordingControlsAllowed: Boolean = true,
+        /** The profile's watch motion-gesture setting: tilt, flick and shake on the watch. */
+        val motionGestures: Boolean = false) {
         fun valid(): Boolean {
             if (status !in OK..PHONE_REQUIRED || recordingState !in INACTIVE..SAVING) return false
             if (status != OK) return capturedUtc == 0L && rows.isEmpty()
@@ -138,7 +140,7 @@ object WidgetProtocol {
                     writeInt(row.labelColor); writeInt(row.valueColor); writeInt(row.accentColor)
                     writeBoolean(row.boldText); writeUTF(row.sizeMode)
                 }
-                writeBoolean(snapshot.recordingControlsAllowed)
+                writeBoolean(snapshot.recordingControlsAllowed); writeBoolean(snapshot.motionGestures)
             }
         }
     }
@@ -152,7 +154,7 @@ object WidgetProtocol {
                 Row(readUnsignedByte(), readUTF(), readUTF(), readUTF(), readUTF(), readBoolean(),
                     readInt(), readInt(), readInt(), readBoolean(), readUTF())
             }
-            Snapshot(id, status, captured, rows, recording, startup, readBoolean())
+            Snapshot(id, status, captured, rows, recording, startup, readBoolean(), readBoolean())
         } else Snapshot(id, status)
         snapshot.also { require(it.valid()) }
     }

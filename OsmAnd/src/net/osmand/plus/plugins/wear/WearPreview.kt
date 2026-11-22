@@ -54,7 +54,7 @@ internal class WearPreview(private val app: OsmandApplication) : Closeable {
                 snapshot.navigation, snapshot.tracks, image.size, position?.status ?: MapProtocol.POSITION_UNAVAILABLE,
                 position?.latitude ?: 0.0, position?.longitude ?: 0.0, position?.utc ?: 0,
                 snapshot.following, base, position?.bearing, ruler?.label, ruler?.ratio ?: 0f,
-                snapshot.clockText, overlay.revision)
+                snapshot.clockText, overlay.revision, WearOsPlugin.motionGesturesEnabled(app))
             check(reply.matches(request))
             return Frame(reply, image)
         } catch (error: Exception) {

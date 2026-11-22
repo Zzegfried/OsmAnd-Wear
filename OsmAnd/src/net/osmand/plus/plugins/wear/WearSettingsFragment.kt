@@ -72,6 +72,8 @@ class WearSettingsFragment : BaseSettingsFragment() {
         val controls = category(R.string.wear_watch_activity_category)
         controls.addPreference(toggle(plugin.watchRecordingControls.id, R.string.wear_watch_recording_controls,
             R.string.wear_watch_recording_summary, plugin.watchRecordingControls.get()))
+        controls.addPreference(toggle(plugin.watchMotionGestures.id, R.string.wear_watch_motion_gestures,
+            R.string.wear_watch_motion_gestures_summary, plugin.watchMotionGestures.getModeValue(selectedAppMode)))
 
         val diagnostics = category(R.string.wear_watch_diagnostics_category)
         diagnostics.addPreference(toggle(plugin.diagnosticLogging.id, R.string.wear_watch_diagnostic_logging,

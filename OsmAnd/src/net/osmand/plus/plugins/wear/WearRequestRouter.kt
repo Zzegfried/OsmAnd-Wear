@@ -440,7 +440,7 @@ internal class WearRequestRouter(
                 row.labelColor, row.valueColor, row.accentColor, row.boldText, clean(row.sizeMode, 24))
         }
         return WidgetProtocol.Snapshot(id, WidgetProtocol.OK, capturedUtcMs, rows, recordingState.wire(),
-            startupDialog, WearOsPlugin.recordingControlsEnabled())
+            startupDialog, WearOsPlugin.recordingControlsEnabled(), WearOsPlugin.motionGesturesEnabled(app))
     }
 
     companion object {
