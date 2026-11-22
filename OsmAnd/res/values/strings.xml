@@ -37,7 +37,7 @@
     <string name="wear_watch_recording_controls">Allow recording controls on watch</string>
     <string name="wear_watch_recording_summary">Recording distance remains visible when controls are off.</string>
     <string name="wear_watch_motion_gestures">Watch motion gestures</string>
-    <string name="wear_watch_motion_gestures_summary">Shake the watch to switch between map and Info. On Info, tilt the watch away to scroll down and flick the wrist to return to the top.</string>
+    <string name="wear_watch_motion_gestures_summary">Shake the watch to switch between map and Info. On Info, tilt the top of the watch towards you to scroll down and flick the wrist to return to the top.</string>
     <string name="wear_watch_status">Watch connection and permissions</string>
     <string name="wear_watch_status_enabled">Map sharing enabled</string>
     <string name="wear_watch_status_disabled">Map sharing disabled</string>
