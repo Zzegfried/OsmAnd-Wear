@@ -38,8 +38,11 @@ data class MapReply(val id: UUID, val status: Int, val view: MapView? = null, va
     /** Revision of this frame's overlay layer. An empty overlay layer means "unchanged": the request's cached overlay. */
     val overlay: Long? = null,
     /** The profile's watch motion-gesture setting: tilt, flick and shake on the watch. */
-    val motionGestures: Boolean = false) {
+    val motionGestures: Boolean = false,
+    /** The profile's selected watch pages, a [WatchPages] bit set. */
+    val pages: Int = WatchPages.ALL) {
     fun valid(): Boolean {
+        if (!WatchPages.valid(pages)) return false
         if (clockText != null && (clockText.isBlank() || clockText.length > 24 || clockText.any { it.code < 0x20 || it.code == 0x7f })) return false
         if (positionBearing != null && (!positionBearing.isFinite() || positionBearing < 0f || positionBearing >= 360f || positionStatus != MapProtocol.POSITION_FRESH || base == null)) return false
         if (overlay == 0L) return false
@@ -171,7 +174,7 @@ object MapProtocol {
             reply.rulerLabel?.let { writeFloat(reply.rulerRatio); writeUTF(it) }
             writeBoolean(true); base(reply.base!!)
             writeBoolean(reply.overlay != null); reply.overlay?.let { writeLong(it) }
-            writeBoolean(reply.motionGestures)
+            writeBoolean(reply.motionGestures); writeByte(reply.pages)
             reply.positionBearing?.let { writeInt(MOTION_MAGIC); writeFloat(it) }
             reply.clockText?.let { writeInt(CLOCK_MAGIC); writeUTF(it) }
         }
@@ -192,7 +195,7 @@ object MapProtocol {
         var result = if (status == OK) {
             require(readBoolean()); val base = base()
             val overlay = if (readBoolean()) readLong() else null
-            reply.copy(base = base, overlay = overlay, motionGestures = readBoolean())
+            reply.copy(base = base, overlay = overlay, motionGestures = readBoolean(), pages = readUnsignedByte())
         } else reply
         if (status == OK && available() > 0) {
             when (val marker = readInt()) {
