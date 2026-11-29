@@ -24,6 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * While logging is off, the last [MEMORY_LINES] events are kept in memory only. Turning logging
  * on writes them first, so the events that led up to switching it on (for example the watch's
  * first connection, before the phone's setting reached it) are not lost.
+ *
+ * Turning logging off deletes both files. Each app also turns it off at start when its stored
+ * setting is off, so files left by an earlier run are deleted too.
  */
 class LinkDiagnostics(
     private val directory: File,
@@ -64,23 +67,35 @@ class LinkDiagnostics(
     val current: File get() = File(directory, "$fileName.log")
     val previous: File get() = File(directory, "$fileName.1.log")
 
-    /** Starts or stops logging. The change itself is logged, so the files show when it was on. */
+    /**
+     * Starts or stops logging. Starting is logged, so the files show when it began. Stopping
+     * deletes both files, also when logging was already off, once queued lines are written.
+     */
     fun setEnabled(value: Boolean, reason: String) {
-        if (enabled == value) return
-        if (value) {
-            val earlier = synchronized(memory) { memory.toList().also { memory.clear() } }
-            enabled = true
-            submit {
-                if (earlier.isNotEmpty()) {
-                    append(System.currentTimeMillis(), "memory", "${earlier.size} earlier events kept in memory while logging was off:")
-                    earlier.forEach { (time, thread, event) -> append(time, thread, event) }
-                }
-            }
-            log("diagnostics on ($reason); ${runCatching(header).getOrDefault("header unavailable")}")
-        } else {
-            log("diagnostics off ($reason)")
+        if (!value) {
             enabled = false
+            synchronized(memory) { memory.clear() }
+            val purge = Runnable { counts.clear(); lastWritten.clear(); dropped.set(0); deleteFiles() }
+            // Not through [submit]: a full queue must never skip the deletion.
+            try { writer.execute(purge) } catch (_: RejectedExecutionException) { purge.run() }
+            return
         }
+        if (enabled) return
+        val earlier = synchronized(memory) { memory.toList().also { memory.clear() } }
+        enabled = true
+        submit {
+            if (earlier.isNotEmpty()) {
+                append(System.currentTimeMillis(), "memory", "${earlier.size} earlier events kept in memory while logging was off:")
+                earlier.forEach { (time, thread, event) -> append(time, thread, event) }
+            }
+        }
+        log("diagnostics on ($reason); ${runCatching(header).getOrDefault("header unavailable")}")
+    }
+
+    /** Writer thread only. */
+    private fun deleteFiles() {
+        runCatching { current.delete() }
+        runCatching { previous.delete() }
     }
 
     /** Writes one event line, or keeps it in memory while logging is off. Safe from any thread. */
@@ -137,6 +152,8 @@ class LinkDiagnostics(
     }
 
     private fun append(time: Long, thread: String, event: String) {
+        // A line queued just before logging was turned off must not recreate a deleted file.
+        if (!enabled) return
         try {
             if (!directory.isDirectory && !directory.mkdirs()) return
             val line = "${format.format(Date(time))} [$thread] ${clean(event)}\n".toByteArray(Charsets.UTF_8)
