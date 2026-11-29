@@ -6,10 +6,12 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.UUID
 
-/** A bounded v1 extension for phone-owned widgets. It never enters the basemap cache. */
+/**
+ * A bounded v1 extension for phone-owned widgets, shown read-only on the watch. It never enters
+ * the basemap cache.
+ */
 object WidgetProtocol {
     const val SNAPSHOT_PATH = "/map/v1/widgets"
-    const val ACTION_PATH = "/map/v1/widgets/action"
     const val PROFILE_PATH = "/map/v1/route/profile"
     const val MAX_BYTES = 8_192
     const val OK = 0
@@ -27,14 +29,8 @@ object WidgetProtocol {
     const val RECORDING = 1
     const val PAUSED = 2
     const val SAVING = 3
-    const val START = 1
-    const val PAUSE = 2
-    const val RESUME = 3
-    const val FINISH = 4
     private const val REQUEST_MAGIC = 0x4f575731
     private const val SNAPSHOT_MAGIC = 0x4f575831
-    private const val ACTION_MAGIC = 0x4f574131
-    private const val RESULT_MAGIC = 0x4f575931
     private const val PROFILE_MAGIC = 0x4f575031
 
     data class Request(val id: UUID, val session: UUID)
@@ -70,7 +66,6 @@ object WidgetProtocol {
 
     data class Snapshot(val id: UUID, val status: Int, val capturedUtc: Long = 0,
         val rows: List<Row> = emptyList(), val recordingState: Int = INACTIVE,
-        val startupDialog: Boolean = true, val recordingControlsAllowed: Boolean = true,
         /** The profile's watch motion-gesture setting: tilt, flick and shake on the watch. */
         val motionGestures: Boolean = false,
         /** The profile's selected watch pages, a [WatchPages] bit set. */
@@ -82,15 +77,6 @@ object WidgetProtocol {
             return capturedUtc > 0L && rows.size <= 5 && rows.all { it.valid() } &&
                 rows.map { it.kind }.distinct().size == rows.size
         }
-    }
-
-    data class Action(val id: UUID, val session: UUID, val command: Int,
-        val expectedState: Int) {
-        fun valid() = command in START..FINISH && expectedState in INACTIVE..PAUSED
-    }
-
-    data class Result(val id: UUID, val status: Int, val recordingState: Int = INACTIVE) {
-        fun valid() = status in OK..PHONE_REQUIRED && recordingState in INACTIVE..SAVING
     }
 
     private fun safe(value: String, max: Int, empty: Boolean) = value.length <= max &&
@@ -143,14 +129,14 @@ object WidgetProtocol {
             writeInt(SNAPSHOT_MAGIC); id(snapshot.id); writeByte(snapshot.status)
             if (snapshot.status == OK) {
                 writeLong(snapshot.capturedUtc); writeByte(snapshot.recordingState)
-                writeBoolean(snapshot.startupDialog); writeByte(snapshot.rows.size)
+                writeByte(snapshot.rows.size)
                 for (row in snapshot.rows) {
                     writeByte(row.kind); writeUTF(row.title); writeUTF(row.value); writeUTF(row.unit)
                     writeUTF(row.iconKey); writeBoolean(row.nightMode)
                     writeInt(row.labelColor); writeInt(row.valueColor); writeInt(row.accentColor)
                     writeBoolean(row.boldText); writeUTF(row.sizeMode)
                 }
-                writeBoolean(snapshot.recordingControlsAllowed); writeBoolean(snapshot.motionGestures); writeByte(snapshot.pages)
+                writeBoolean(snapshot.motionGestures); writeByte(snapshot.pages)
             }
         }
     }
@@ -158,32 +144,14 @@ object WidgetProtocol {
         require(readInt() == SNAPSHOT_MAGIC)
         val id = id(); val status = readUnsignedByte()
         val snapshot = if (status == OK) {
-            val captured = readLong(); val recording = readUnsignedByte(); val startup = readBoolean()
+            val captured = readLong(); val recording = readUnsignedByte()
             val count = readUnsignedByte(); require(count <= 5)
             val rows = (0 until count).map {
                 Row(readUnsignedByte(), readUTF(), readUTF(), readUTF(), readUTF(), readBoolean(),
                     readInt(), readInt(), readInt(), readBoolean(), readUTF())
             }
-            Snapshot(id, status, captured, rows, recording, startup, readBoolean(), readBoolean(), readUnsignedByte())
+            Snapshot(id, status, captured, rows, recording, readBoolean(), readUnsignedByte())
         } else Snapshot(id, status)
         snapshot.also { require(it.valid()) }
-    }
-
-    fun encode(action: Action): ByteArray {
-        require(action.valid())
-        return write { writeInt(ACTION_MAGIC); id(action.id); id(action.session)
-            writeByte(action.command); writeByte(action.expectedState) }
-    }
-    fun action(bytes: ByteArray): Action? = read(bytes) {
-        require(readInt() == ACTION_MAGIC)
-        Action(id(), id(), readUnsignedByte(), readUnsignedByte()).also { require(it.valid()) }
-    }
-    fun encode(result: Result): ByteArray {
-        require(result.valid())
-        return write { writeInt(RESULT_MAGIC); id(result.id); writeByte(result.status); writeByte(result.recordingState) }
-    }
-    fun result(bytes: ByteArray): Result? = read(bytes) {
-        require(readInt() == RESULT_MAGIC)
-        Result(id(), readUnsignedByte(), readUnsignedByte()).also { require(it.valid()) }
     }
 }

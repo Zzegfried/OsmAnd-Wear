@@ -42,7 +42,7 @@ object BluetoothWire {
     const val IMAGE_CHUNK = 4
     const val CANCEL = 5
     const val WIDGET = 6
-    const val RECORDING = 7
+    // 7 was the removed watch recording-control request; it is not reused.
     const val PROFILE = 8
     const val ALERT = 9
     const val STATUS = 10
@@ -79,7 +79,7 @@ object BluetoothWire {
     fun maxPayload(kind: Int): Int = when (kind) {
         MAP -> MAX_INLINE_BYTES
         IMAGE_CHUNK -> MAX_CHUNK_BYTES + 8
-        SESSION, SESSION_CHECK, CANCEL, WIDGET, RECORDING, PROFILE, ALERT, STATUS -> MAX_CONTROL_BYTES
+        SESSION, SESSION_CHECK, CANCEL, WIDGET, PROFILE, ALERT, STATUS -> MAX_CONTROL_BYTES
         else -> throw IllegalArgumentException("Unknown v1 frame kind $kind")
     }
 
