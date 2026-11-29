@@ -129,7 +129,7 @@ internal class WearRequestRouter(
                             return@post
                         }
                         job.finish(WidgetProtocol.encode(WidgetProtocol.ProfileReply(parsed.id, WidgetProtocol.OK, profile,
-                            WearOsPlugin.motionGesturesEnabled(app), WearOsPlugin.pages(app))))
+                            WearOsPlugin.motionGesturesEnabled(app), WearOsPlugin.pages(app), WearOsPlugin.pageControlsShown(app))))
                     }
                 }
             }
@@ -400,7 +400,7 @@ internal class WearRequestRouter(
                 row.labelColor, row.valueColor, row.accentColor, row.boldText, clean(row.sizeMode, 24))
         }
         return WidgetProtocol.Snapshot(id, WidgetProtocol.OK, capturedUtcMs, rows, recordingState.wire(),
-            WearOsPlugin.motionGesturesEnabled(app), WearOsPlugin.pages(app))
+            WearOsPlugin.motionGesturesEnabled(app), WearOsPlugin.pages(app), WearOsPlugin.pageControlsShown(app))
     }
 
     companion object {

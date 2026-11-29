@@ -74,6 +74,8 @@ class WearSettingsFragment : BaseSettingsFragment() {
             R.string.wear_watch_page_map_summary, plugin.watchPageMap.getModeValue(selectedAppMode)))
         controls.addPreference(toggle(plugin.watchPageChart.id, R.string.wear_watch_page_chart,
             R.string.wear_watch_page_chart_summary, plugin.watchPageChart.getModeValue(selectedAppMode)))
+        controls.addPreference(toggle(plugin.watchHidePageControls.id, R.string.wear_watch_hide_page_controls,
+            R.string.wear_watch_hide_page_controls_summary, plugin.watchHidePageControls.getModeValue(selectedAppMode)))
         controls.addPreference(toggle(plugin.watchMotionGestures.id, R.string.wear_watch_motion_gestures,
             R.string.wear_watch_motion_gestures_summary, plugin.watchMotionGestures.getModeValue(selectedAppMode)))
 
