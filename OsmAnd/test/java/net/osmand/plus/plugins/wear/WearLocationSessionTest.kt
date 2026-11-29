@@ -12,7 +12,6 @@ import net.osmand.plus.plugins.wear.protocol.MapProtocol.POSITION_FRESH
 import net.osmand.plus.OsmandApplication
 import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.plugins.PluginsHelper
-import net.osmand.plus.plugins.monitoring.OsmandMonitoringPlugin
 import net.osmand.plus.settings.enums.LocationSource
 import org.junit.Assert.*
 import org.junit.Test
@@ -75,7 +74,7 @@ class WearLocationSessionTest {
         return status
     }
     @Test(timeout = 20_000)
-    fun watchPluginSettingsAndRecordingGate() {
+    fun watchPluginSettingsAndPages() {
         check(Build.HARDWARE == "ranchu" && app.packageName == "net.osmand.dev")
         check(InstrumentationRegistry.getArguments().getString("isolatedPreview") == "true")
         val plugin = checkNotNull(PluginsHelper.getPlugin(WearOsPlugin::class.java))
@@ -84,7 +83,8 @@ class WearLocationSessionTest {
         val oldRecalculated = plugin.watchRouteRecalculated.getModeValue(profile)
         val oldLabels = plugin.watchLabelScale.getModeValue(profile)
         val oldZoom = plugin.watchInitialZoom.getModeValue(profile)
-        val oldRecording = plugin.watchRecordingControls.get()
+        val oldMapPage = plugin.watchPageMap.getModeValue(profile)
+        val oldChartPage = plugin.watchPageChart.getModeValue(profile)
         val oldRuler = plugin.watchRuler.getModeValue(profile)
         try {
             main {
@@ -95,25 +95,28 @@ class WearLocationSessionTest {
             assertEquals(1f, WearOsPlugin.labelScale(app))
             assertEquals(0, WearOsPlugin.initialZoomOffset(app))
             assertTrue(WearOsPlugin.rulerEnabled(app))
-            val allowed = WidgetProtocol.Snapshot(UUID.randomUUID(), WidgetProtocol.OK,
-                System.currentTimeMillis(), recordingControlsAllowed = false)
-            val encoded = WidgetProtocol.encode(allowed)
-            assertEquals(false, WidgetProtocol.snapshot(encoded)?.recordingControlsAllowed)
+            val infoOnly = WidgetProtocol.Snapshot(UUID.randomUUID(), WidgetProtocol.OK,
+                System.currentTimeMillis(), pages = WatchPages.INFO)
+            val encoded = WidgetProtocol.encode(infoOnly)
+            assertEquals(WatchPages.INFO, WidgetProtocol.snapshot(encoded)?.pages)
             assertNull(WidgetProtocol.snapshot(encoded.copyOf(encoded.size - 1)))
+            assertFalse("No page is never valid", WatchPages.valid(0))
             main {
                 plugin.watchOffRoute.setModeValue(profile, false)
                 plugin.watchRouteRecalculated.setModeValue(profile, false)
                 plugin.watchLabelScale.setModeValue(profile, 125)
                 plugin.watchInitialZoom.setModeValue(profile, -1)
-                plugin.watchRecordingControls.set(false)
+                plugin.watchPageMap.setModeValue(profile, false)
+                plugin.watchPageChart.setModeValue(profile, false)
                 plugin.watchRuler.setModeValue(profile, false)
                 assertFalse(WearOsPlugin.offRouteEnabled(app))
                 assertFalse(WearOsPlugin.routeRecalculatedEnabled(app))
                 assertFalse(WearOsPlugin.rulerEnabled(app))
                 assertEquals(1.25f, WearOsPlugin.labelScale(app))
                 assertEquals(-1, WearOsPlugin.initialZoomOffset(app))
-                assertEquals(WidgetProtocol.DENIED, WearWidgetActions.perform(app, "synthetic-settings",
-                    UUID.randomUUID(), WidgetProtocol.START, WidgetProtocol.INACTIVE))
+                assertEquals(WatchPages.INFO, WearOsPlugin.pages(app))
+                plugin.watchPageChart.setModeValue(profile, true)
+                assertEquals(WatchPages.INFO or WatchPages.CHART, WearOsPlugin.pages(app))
                 plugin.watchLabelScale.setModeValue(profile, 150)
                 plugin.watchInitialZoom.setModeValue(profile, -2)
                 assertEquals(1.5f, WearOsPlugin.labelScale(app))
@@ -125,7 +128,8 @@ class WearLocationSessionTest {
                 plugin.watchRouteRecalculated.setModeValue(profile, oldRecalculated)
                 plugin.watchLabelScale.setModeValue(profile, oldLabels)
                 plugin.watchInitialZoom.setModeValue(profile, oldZoom)
-                plugin.watchRecordingControls.set(oldRecording)
+                plugin.watchPageMap.setModeValue(profile, oldMapPage)
+                plugin.watchPageChart.setModeValue(profile, oldChartPage)
                 plugin.watchRuler.setModeValue(profile, oldRuler)
             }
         }
@@ -150,136 +154,6 @@ class WearLocationSessionTest {
             main { plugin.watchRuler.setModeValue(profile, oldRuler) }
         }
     }
-    @Test(timeout = 120_000)
-    fun watchRecordingUsesExistingLocationServiceUnderLock() {
-        check(Build.HARDWARE == "ranchu" && app.packageName == "net.osmand.dev")
-        check(InstrumentationRegistry.getArguments().getString("isolatedPreview") == "true")
-        check(InstrumentationRegistry.getArguments().getString("widgetRecording") == "true")
-        val keyguard = app.getSystemService(KeyguardManager::class.java)
-        check(!keyguard.isDeviceSecure && !app.routingHelper.isFollowingMode)
-        val monitor = checkNotNull(PluginsHelper.getPlugin(OsmandMonitoringPlugin::class.java))
-        check(!monitor.isRecordingTrack && !monitor.hasDataToSave()) { "Existing recording data must remain untouched" }
-        val wear = checkNotNull(PluginsHelper.getPlugin(WearOsPlugin::class.java))
-        val wearEnabled = wear.isEnabled; val monitorEnabled = monitor.isEnabled
-        val settings = app.settings; val profile = settings.applicationMode
-        val oldSource = settings.LOCATION_SOURCE.get()
-        val oldSeparate = settings.USE_SEPARATE_LAYOUTS.get()
-        val oldVisibility = settings.getMapInfoControls(null).getModeValue(profile)
-        val oldInterval = settings.SAVE_GLOBAL_TRACK_INTERVAL.get()
-        val oldDistance = settings.SAVE_TRACK_MIN_DISTANCE.get()
-        val oldPrecision = settings.SAVE_TRACK_PRECISION.get()
-        val oldSpeed = settings.SAVE_TRACK_MIN_SPEED.get()
-        val oldLock = shell("settings get secure lock_screen_lock_after_timeout").trim()
-        val manager = app.getSystemService(LocationManager::class.java)
-        val recordedDir = app.appCustomization.tracksDir
-        val savedBefore = if (recordedDir.exists()) recordedDir.walkTopDown()
-            .filter { it.isFile }.map { it.canonicalPath }.toSet() else emptySet()
-        val pin = "698241"; var pinSet = false; var mockAdded = false
-        val peer = "synthetic-widget-owner"; val id = UUID.randomUUID()
-        try {
-            shell("input keyevent 224"); shell("wm dismiss-keyguard")
-            shell("am start -W -n ${app.packageName}/net.osmand.plus.activities.MapActivity")
-            waitFor("application initialization", 60_000) { !app.isApplicationInitializing }
-            waitFor("phone foreground") { app.isAppInForeground }
-            main {
-                assertTrue(PluginsHelper.enablePlugin(null, app, wear, true))
-                assertTrue(PluginsHelper.enablePlugin(null, app, monitor, true))
-                settings.LOCATION_SOURCE.set(LocationSource.ANDROID_API)
-                settings.USE_SEPARATE_LAYOUTS.set(false)
-                settings.getMapInfoControls(null).setModeValue(profile, "monitoring;")
-                settings.SAVE_GLOBAL_TRACK_INTERVAL.set(0)
-                settings.SAVE_TRACK_MIN_DISTANCE.set(0f)
-                settings.SAVE_TRACK_PRECISION.set(0f)
-                settings.SAVE_TRACK_MIN_SPEED.set(0f)
-            }
-            addGpsTestProvider(manager)
-            mockAdded = true; manager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true)
-            main { assertSessionAccepted(WearLocationService.refresh(app, peer, id)) }
-            waitFor("existing watch location service") { live() != null }
-            check(shell("locksettings set-pin $pin").contains("set", true)); pinSet = true
-            shell("settings put secure lock_screen_lock_after_timeout 0"); shell("input keyevent 223")
-            waitFor("secure lock") { keyguard.isDeviceLocked && !app.isAppInForeground }
-            fun action(command: Int, expected: Int) {
-                main { assertEquals(WidgetProtocol.OK, WearWidgetActions.perform(app, peer, id, command, expected)) }
-            }
-            fun fix(step: Int) {
-                manager.setTestProviderLocation(LocationManager.GPS_PROVIDER, android.location.Location(LocationManager.GPS_PROVIDER).apply {
-                    latitude = 47.142 + step * 0.0001; longitude = 9.5205; time = System.currentTimeMillis()
-                    elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(); accuracy = 3f; speed = 1.4f; bearing = 90f
-                })
-            }
-            action(WidgetProtocol.START, WidgetProtocol.INACTIVE)
-            assertTrue(monitor.isRecordingTrack); assertNull(app.navigationService)
-            val before = app.savingTrackHelper.trkPoints
-            for (step in 1..4) { fix(step); SystemClock.sleep(500) }
-            val latestFix = WearOsPlugin.latestLocation
-            val automaticPoints = app.savingTrackHelper.trkPoints
-            if (automaticPoints <= before && latestFix != null) {
-                main { app.locationProvider.setLocationFromService(latestFix) }
-            }
-            assertTrue("No automatic track points: watchFix=${latestFix != null}, " +
-                "recordingHold=${live()?.javaClass?.getDeclaredField("recordingFromWatch")?.apply { isAccessible = true }?.getBoolean(live())}, " +
-                "manualFeedAddsPoint=${app.savingTrackHelper.trkPoints > automaticPoints}", automaticPoints > before)
-            action(WidgetProtocol.PAUSE, WidgetProtocol.RECORDING)
-            assertFalse(monitor.isRecordingTrack)
-            val paused = app.savingTrackHelper.trkPoints
-            for (step in 5..7) { fix(step); SystemClock.sleep(500) }
-            assertEquals("Paused track gained points", paused, app.savingTrackHelper.trkPoints)
-            action(WidgetProtocol.RESUME, WidgetProtocol.PAUSED)
-            for (step in 8..11) { fix(step); SystemClock.sleep(500) }
-            waitFor("resumed track points") { app.savingTrackHelper.trkPoints > paused }
-            assertTrue(keyguard.isDeviceLocked); assertNull(app.navigationService)
-            val beforeRelease = app.savingTrackHelper.trkPoints
-            main { WearLocationService.release(peer, id) }
-            assertNotNull("Recording must keep its existing location service", live())
-            assertNull(WearOsPlugin.latestLocation)
-            for (step in 12..15) { fix(step); SystemClock.sleep(500) }
-            waitFor("recording after watch closes") { app.savingTrackHelper.trkPoints > beforeRelease }
-            val newSession = UUID.randomUUID()
-            main {
-                assertEquals(MapProtocol.SESSION_READY, WearLocationService.refresh(app, peer, newSession))
-                assertTrue(WearLocationService.owns(peer, newSession))
-            }
-            main { assertEquals(WidgetProtocol.OK, WearWidgetActions.perform(app, peer, newSession,
-                WidgetProtocol.FINISH, WidgetProtocol.RECORDING)) }
-            waitFor("synthetic GPX save", 20_000) {
-                !monitor.isSaving && !app.savingTrackHelper.hasDataToSave()
-            }
-            assertFalse(monitor.isRecordingTrack)
-            val savedAfter = recordedDir.walkTopDown().filter { it.isFile }
-                .map { it.canonicalPath }.toSet()
-            assertTrue("Finish did not create a synthetic GPX", (savedAfter - savedBefore)
-                .any { it.endsWith(".gpx", ignoreCase = true) })
-        } finally {
-            main {
-                monitor.stopRecording(true)
-                WearLocationService.disableRecording()
-                WearLocationService.release(peer, id)
-                app.stopService(Intent(app, WearLocationService::class.java))
-                WearOsPlugin.pendingLocation = null; WearOsPlugin.pendingLocationAt = 0
-            }
-            if (pinSet) shell("locksettings clear --old $pin")
-            shell("input keyevent 224"); shell("wm dismiss-keyguard")
-            if (oldLock == "null") shell("settings delete secure lock_screen_lock_after_timeout")
-            else shell("settings put secure lock_screen_lock_after_timeout $oldLock")
-            if (mockAdded) manager.removeTestProvider(LocationManager.GPS_PROVIDER)
-            // Remove only files created by this synthetic test, never pre-existing tracks.
-            if (recordedDir.exists()) recordedDir.walkTopDown().filter { it.isFile }
-                .filter { it.canonicalPath !in savedBefore }.toList().forEach { it.delete() }
-            main {
-                settings.LOCATION_SOURCE.set(oldSource)
-                settings.USE_SEPARATE_LAYOUTS.set(oldSeparate)
-                settings.getMapInfoControls(null).setModeValue(profile, oldVisibility)
-                settings.SAVE_GLOBAL_TRACK_INTERVAL.set(oldInterval)
-                settings.SAVE_TRACK_MIN_DISTANCE.set(oldDistance)
-                settings.SAVE_TRACK_PRECISION.set(oldPrecision)
-                settings.SAVE_TRACK_MIN_SPEED.set(oldSpeed)
-                PluginsHelper.enablePlugin(null, app, monitor, monitorEnabled)
-                PluginsHelper.enablePlugin(null, app, wear, wearEnabled)
-            }
-        }
-    }
-
     @Test(timeout = 120_000)
     fun freshFixUnderLockAndSessionCleanup() {
         check(Build.HARDWARE == "ranchu" && app.packageName == "net.osmand.dev")
@@ -592,11 +466,6 @@ class WearLocationSessionTest {
         main { assertEquals(MapProtocol.SESSION_READY, WearLocationService.refresh(app, transport.peer.key, id, awake = true)) }
         assertEquals("Waking restores full rate", 0L, interval())
         assertNotNull("Changing rate keeps the last fix for the first frame after waking", WearOsPlugin.latestLocation)
-        main { WearLocationService.refresh(app, transport.peer.key, id, awake = false) }
-        main { assertTrue(WearLocationService.enableRecording(transport.peer.key, id)) }
-        assertEquals("Recording from the watch always uses full rate", 0L, interval())
-        main { WearLocationService.disableRecording() }
-        assertEquals("Ending the recording returns to the sleeping rate", WearLocationService.ASLEEP_INTERVAL_MS, interval())
     }
 
     @Test(timeout = 60_000)

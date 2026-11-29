@@ -161,13 +161,11 @@ internal class WearBluetoothLink(
                 link.cancelImage(frame.correlationId)
                 handler.cancel(activePeer, frame.payload)
             }
-            BluetoothWire.SESSION, BluetoothWire.MAP, BluetoothWire.WIDGET,
-            BluetoothWire.RECORDING, BluetoothWire.PROFILE -> {
+            BluetoothWire.SESSION, BluetoothWire.MAP, BluetoothWire.WIDGET, BluetoothWire.PROFILE -> {
                 val path = when (frame.kind) {
                     BluetoothWire.SESSION -> MapProtocol.SESSION_PATH
                     BluetoothWire.MAP -> MapProtocol.REQUEST_PATH
                     BluetoothWire.WIDGET -> WidgetProtocol.SNAPSHOT_PATH
-                    BluetoothWire.RECORDING -> WidgetProtocol.ACTION_PATH
                     else -> WidgetProtocol.PROFILE_PATH
                 }
                 if (!correlates(frame)) {
@@ -201,7 +199,6 @@ internal class WearBluetoothLink(
     private fun correlates(frame: BluetoothWire.Frame): Boolean = when (frame.kind) {
         BluetoothWire.MAP -> MapProtocol.request(frame.payload)?.id == frame.correlationId
         BluetoothWire.WIDGET, BluetoothWire.PROFILE -> WidgetProtocol.request(frame.payload)?.id == frame.correlationId
-        BluetoothWire.RECORDING -> WidgetProtocol.action(frame.payload)?.id == frame.correlationId
         BluetoothWire.SESSION -> MapProtocol.session(frame.payload) != null
         else -> false
     }
@@ -213,7 +210,6 @@ internal class WearBluetoothLink(
             BluetoothWire.MAP -> MapProtocol.encode(MapReply(id, MapProtocol.UNAVAILABLE))
             BluetoothWire.WIDGET -> WidgetProtocol.encode(WidgetProtocol.Snapshot(id, WidgetProtocol.UNAVAILABLE))
             BluetoothWire.PROFILE -> WidgetProtocol.encode(WidgetProtocol.ProfileReply(id, WidgetProtocol.UNAVAILABLE))
-            BluetoothWire.RECORDING -> WidgetProtocol.encode(WidgetProtocol.Result(id, WidgetProtocol.UNAVAILABLE))
             else -> MapProtocol.sessionReply(MapProtocol.SESSION_DENIED, diagnostics())
         }
     }

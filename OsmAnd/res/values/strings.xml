@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
+    <string name="wear_watch_page_map">Watch map page</string>
+    <string name="wear_watch_page_map_summary">Shows the map page before Info.</string>
+    <string name="wear_watch_page_chart">Watch elevation chart page</string>
+    <string name="wear_watch_page_chart_summary">Shows the route elevation chart page after Info.</string>
     <string name="wear_watch_diagnostics_category">Diagnostics</string>
     <string name="wear_watch_diagnostic_logging">Diagnostic logging</string>
-    <string name="wear_watch_diagnostic_logging_summary">Records watch connection and location-session events on this phone and on the watch, to help find connection problems. No positions or map content are recorded. The watch follows this setting the next time it opens or refreshes its map session.</string>
+    <string name="wear_watch_diagnostic_logging_summary">Records watch connection and location-session events on this phone and on the watch, to help find connection problems. No positions or map content are recorded. Turning it off deletes the logs on this phone, and on the watch the next time it connects. The watch follows this setting the next time it opens or refreshes its map session.</string>
     <string name="wear_companion_version">Companion %1$s (build %2$s)</string>
     <string name="wear_watch_bluetooth_permission_retry">Bluetooth permission required for the watch link. Tap here to allow it.</string>
     <string name="fdroid_purchases_unavailable">In-app purchases are not available in this build.</string>
@@ -34,10 +38,8 @@
     <string name="wear_watch_ruler_summary">Show a distance scale at the bottom of the watch map.</string>
     <string name="wear_watch_clock">Show map clock</string>
     <string name="wear_watch_clock_summary">Show the current time at the 9 o\'clock position on the watch map.</string>
-    <string name="wear_watch_recording_controls">Allow recording controls on watch</string>
-    <string name="wear_watch_recording_summary">Recording distance remains visible when controls are off.</string>
     <string name="wear_watch_motion_gestures">Watch motion gestures</string>
-    <string name="wear_watch_motion_gestures_summary">Shake the watch to switch between map and Info. On Info, tilt the top of the watch towards you to scroll down; at the bottom, tilt again to return to the top.</string>
+    <string name="wear_watch_motion_gestures_summary">Shake the watch to go to the next page; from the last page, a shake returns to the first. On Info, tilt the top of the watch towards you to scroll down; at the bottom, tilt again to return to the top.</string>
     <string name="wear_watch_status">Watch connection and permissions</string>
     <string name="wear_watch_status_enabled">Map sharing enabled</string>
     <string name="wear_watch_status_disabled">Map sharing disabled</string>

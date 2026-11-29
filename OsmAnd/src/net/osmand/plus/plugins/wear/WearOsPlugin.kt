@@ -14,6 +14,7 @@ import net.osmand.plus.OsmandApplication
 import net.osmand.plus.R
 import net.osmand.plus.plugins.OsmandPlugin
 import net.osmand.plus.plugins.wear.protocol.LinkDiagnostics
+import net.osmand.plus.plugins.wear.protocol.WatchPages
 import net.osmand.plus.settings.fragments.SettingsScreenType
 
 /** Native plugin switch owns map sharing and the watch phone-location session. */
@@ -25,7 +26,9 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
     val watchRuler = registerBooleanPreference("wear_watch_ruler", true).makeProfile()
     val watchClock = registerBooleanPreference("wear_watch_clock", true).makeProfile()
     val watchMotionGestures = registerBooleanPreference("wear_watch_motion_gestures", false).makeProfile()
-    val watchRecordingControls = registerBooleanPreference("wear_watch_recording_controls", true).makeGlobal()
+    /** The optional watch pages. Info has no setting: the phone always sends it as selected. */
+    val watchPageMap = registerBooleanPreference("wear_watch_page_map", true).makeProfile()
+    val watchPageChart = registerBooleanPreference("wear_watch_page_chart", true).makeProfile()
     /** Diagnostic logging of the watch link on both devices; the watch follows this setting. */
     val diagnosticLogging = registerBooleanPreference("wear_diagnostic_logging", false).makeGlobal()
     private val diagnosticsChanged = net.osmand.StateChangedListener<Boolean> { applyDiagnostics("setting changed") }
@@ -117,7 +120,13 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
         fun rulerEnabled(app: OsmandApplication) = plugin()?.watchRuler?.getModeValue(app.settings.applicationMode) ?: true
         fun clockEnabled(app: OsmandApplication) = plugin()?.watchClock?.getModeValue(app.settings.applicationMode) ?: true
         fun motionGesturesEnabled(app: OsmandApplication) = plugin()?.watchMotionGestures?.getModeValue(app.settings.applicationMode) ?: false
-        fun recordingControlsEnabled() = plugin()?.watchRecordingControls?.get() ?: true
+        /** The profile's watch pages: Info, plus Map and Chart when selected. */
+        fun pages(app: OsmandApplication): Int {
+            val plugin = plugin() ?: return WatchPages.ALL
+            val mode = app.settings.applicationMode
+            return WatchPages.INFO or (if (plugin.watchPageMap.getModeValue(mode)) WatchPages.MAP else 0) or
+                (if (plugin.watchPageChart.getModeValue(mode)) WatchPages.CHART else 0)
+        }
         const val LOCATION_SERVICE = "net.osmand.plus.plugins.wear.WearLocationService"
         @Volatile internal var pendingLocation: Pair<String, UUID>? = null
         @Volatile internal var pendingLocationAt = 0L

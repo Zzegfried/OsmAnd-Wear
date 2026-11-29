@@ -70,8 +70,10 @@ class WearSettingsFragment : BaseSettingsFragment() {
             R.string.wear_watch_clock_summary, plugin.watchClock.getModeValue(selectedAppMode)))
 
         val controls = category(R.string.wear_watch_activity_category)
-        controls.addPreference(toggle(plugin.watchRecordingControls.id, R.string.wear_watch_recording_controls,
-            R.string.wear_watch_recording_summary, plugin.watchRecordingControls.get()))
+        controls.addPreference(toggle(plugin.watchPageMap.id, R.string.wear_watch_page_map,
+            R.string.wear_watch_page_map_summary, plugin.watchPageMap.getModeValue(selectedAppMode)))
+        controls.addPreference(toggle(plugin.watchPageChart.id, R.string.wear_watch_page_chart,
+            R.string.wear_watch_page_chart_summary, plugin.watchPageChart.getModeValue(selectedAppMode)))
         controls.addPreference(toggle(plugin.watchMotionGestures.id, R.string.wear_watch_motion_gestures,
             R.string.wear_watch_motion_gestures_summary, plugin.watchMotionGestures.getModeValue(selectedAppMode)))
 

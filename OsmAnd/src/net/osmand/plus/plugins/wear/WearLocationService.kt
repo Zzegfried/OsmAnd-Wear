@@ -26,13 +26,11 @@ import net.osmand.plus.R
 import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.helpers.LocationCallback
 import net.osmand.plus.helpers.LocationServiceHelper
-import net.osmand.plus.plugins.PluginsHelper
-import net.osmand.plus.plugins.monitoring.OsmandMonitoringPlugin
 import net.osmand.plus.settings.enums.LocationSource
 import net.osmand.plus.routing.VoiceRouter
 import java.util.UUID
 
-/** Keeps phone location available to the watch and, when needed, OsmAnd recording. */
+/** Keeps phone location available to the watch. */
 class WearLocationService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val app get() = application as OsmandApplication
@@ -45,8 +43,6 @@ class WearLocationService : Service() {
     private var checking = false
     private var checkGeneration = 0
     private var checkDeadline: Runnable? = null
-    private var recordingFromWatch = false
-    private var recordingNode: String? = null
     /**
      * Started with startService() while OsmAnd's own navigation service (a location foreground
      * service) was running and OsmAnd was in the background. Android refuses a second location
@@ -90,7 +86,7 @@ class WearLocationService : Service() {
     }
     private val checkSession = Runnable { checkWatch() }
     private val expirePrestart = Runnable {
-        if (owner == null && !recordingFromWatch) {
+        if (owner == null) {
             WearOsPlugin.trace("location prestart expired unclaimed")
             stopSelf()
         }
@@ -125,7 +121,7 @@ class WearLocationService : Service() {
             return try {
                 startLocationNotification()
                 WearOsPlugin.trace("location service prestarted")
-                if (owner == null && !recordingFromWatch) {
+                if (owner == null) {
                     main.removeCallbacks(expirePrestart)
                     main.postDelayed(expirePrestart, PRESTART_TIMEOUT_MS)
                 }
@@ -148,8 +144,8 @@ class WearLocationService : Service() {
         val next = WearOsPlugin.pendingLocation
         if (next == null || !WearOsPlugin.allowed(app) || !OsmAndLocationProvider.isLocationPermissionAvailable(app)) {
             // A watch close can clear the pending session before this start arrives. An active
-            // lease or watch-started recording stays; otherwise stop through the foreground state.
-            if (next == null && WearOsPlugin.allowed(app) && (owner != null || recordingFromWatch)) {
+            // lease stays; otherwise stop through the foreground state.
+            if (next == null && WearOsPlugin.allowed(app) && owner != null) {
                 WearOsPlugin.trace("location service start: no pending session; existing lease kept")
                 return START_NOT_STICKY
             }
@@ -219,18 +215,12 @@ class WearLocationService : Service() {
 
     private fun releaseSession(reason: String) {
         LOG.info("Watch location lease released")
-        WearOsPlugin.trace("location lease released: $reason (recordingFromWatch=$recordingFromWatch)")
+        WearOsPlugin.trace("location lease released: $reason")
         checkGeneration++
         checking = false
         checkDeadline?.let { main.removeCallbacks(it) }
         checkDeadline = null
-        if (recordingFromWatch) {
-            owner = null
-            WearOsPlugin.latestLocation = null
-            scheduleSessionCheck()
-        } else {
-            stopSelf()
-        }
+        stopSelf()
     }
 
     private fun startLocationNotification() {
@@ -241,7 +231,7 @@ class WearLocationService : Service() {
         val stop = PendingIntent.getService(this, 0, Intent(this, WearLocationService::class.java).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_action_my_location)
             .setContentTitle(getString(R.string.wear_os_location_title))
-            .setContentText(getString(if (owner == null && !recordingFromWatch)
+            .setContentText(getString(if (owner == null)
                 R.string.wear_os_location_waiting else R.string.wear_os_location_text))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setLocalOnly(true)
             .addAction(0, getString(R.string.wear_os_location_stop), stop).build()
@@ -252,18 +242,18 @@ class WearLocationService : Service() {
     }
 
     /**
-     * Full rate while the watch display is awake or the watch started a recording; one fix every
+     * Full rate while the watch display is awake; one fix every
      * [ASLEEP_INTERVAL_MS] while the display sleeps. That keeps the last fix within the 30-second
      * freshness window, so the first frame after waking still shows a fresh position.
      */
-    private fun desiredInterval(): Long = if (watchAwake || recordingFromWatch) 0L else ASLEEP_INTERVAL_MS
+    private fun desiredInterval(): Long = if (watchAwake) 0L else ASLEEP_INTERVAL_MS
 
     /** Main thread only. Restarts updates when the wanted rate changed; the last fix is kept. */
     internal fun updateRate() {
         if (helper != null && requestedInterval != desiredInterval()) {
             LOG.info("Watch location rate: ${if (desiredInterval() == 0L) "full" else "reduced"}")
             WearOsPlugin.trace("location rate: ${if (desiredInterval() == 0L) "full" else "one fix per ${ASLEEP_INTERVAL_MS / 1000} s"}" +
-                " (watch ${if (watchAwake) "awake" else "asleep"}, recordingFromWatch=$recordingFromWatch)")
+                " (watch ${if (watchAwake) "awake" else "asleep"})")
             requestLocation(keepFix = true)
         }
     }
@@ -271,12 +261,12 @@ class WearLocationService : Service() {
     private fun requestLocation(keepFix: Boolean = false): Boolean {
         runCatching { helper?.removeLocationUpdates() }
         helper = null
-        if (destroyed || (owner == null && !recordingFromWatch) || !WearOsPlugin.allowed(app)) {
+        if (destroyed || owner == null || !WearOsPlugin.allowed(app)) {
             // Its caller then answers PHONE_REQUIRED; record why.
             WearOsPlugin.trace("location updates not started: " + when {
                 destroyed -> "service already stopping"
                 !WearOsPlugin.allowed(app) -> "plugin disabled"
-                else -> "no watch session or recording"
+                else -> "no watch session"
             })
             return false
         }
@@ -297,12 +287,6 @@ class WearLocationService : Service() {
                         val fix = locations.lastOrNull() ?: return
                         WearOsPlugin.traceCount("location fix")
                         if (owner != null) WearOsPlugin.latestLocation = Location(fix)
-                        // An already-running location FGS can serve recording when Android
-                        // will not allow OsmAnd to create a second location FGS under lock.
-                        if (recordingFromWatch && app.navigationService == null &&
-                            PluginsHelper.getActivePlugin(OsmandMonitoringPlugin::class.java)?.isRecordingTrack == true) {
-                            app.locationProvider.setLocationFromService(fix)
-                        }
                     }
                 }, interval)
             }
@@ -340,16 +324,7 @@ class WearLocationService : Service() {
 
     private fun checkWatch() {
         if (!keepBorrowed()) return
-        if (recordingFromWatch) {
-            val monitor = PluginsHelper.getPlugin(OsmandMonitoringPlugin::class.java)
-            if (monitor == null || (!monitor.isRecordingTrack && !monitor.hasDataToSave() && !monitor.isSaving)) {
-                disableRecording()
-            }
-        }
-        val expected = owner ?: run {
-            if (recordingFromWatch) scheduleSessionCheck()
-            return
-        }
+        val expected = owner ?: return
         if (checking) return
         checking = true
         val generation = ++checkGeneration
@@ -415,21 +390,13 @@ class WearLocationService : Service() {
     }
 
     override fun onDestroy() {
-        WearOsPlugin.trace("location service destroyed (lease=${owner != null} recordingFromWatch=$recordingFromWatch)")
+        WearOsPlugin.trace("location service destroyed (lease=${owner != null})")
         destroyed = true
         WearOsPlugin.locationStarting = false
         main.removeCallbacks(checkSession)
         main.removeCallbacks(expirePrestart)
         checkGeneration++
         checkDeadline?.let { main.removeCallbacks(it) }
-        // A stopped location source must not leave OsmAnd claiming to record with no fixes.
-        if (recordingFromWatch && app.navigationService == null) {
-            PluginsHelper.getPlugin(OsmandMonitoringPlugin::class.java)
-                ?.takeIf { it.isRecordingTrack }?.let {
-                    WearOsPlugin.trace("trip recording stopped: its location source (this service) stopped")
-                    it.stopRecording(false)
-                }
-        }
         runCatching { helper?.removeLocationUpdates() }
         helper = null
         app.routingHelper.voiceRouter.removeVoiceMessageListener(voiceMessages)
@@ -475,7 +442,7 @@ class WearLocationService : Service() {
         /** The once-a-minute lease summary; null when no service runs. */
         internal fun describeLease(): String? = live?.takeIf { !it.destroyed }?.let {
             val age = (SystemClock.elapsedRealtime() - it.confirmed) / 1000
-            "${if (it.owner != null) "held, confirmed ${age}s ago" else "idle"} recordingFromWatch=${it.recordingFromWatch} " +
+            "${if (it.owner != null) "held, confirmed ${age}s ago" else "idle"} " +
                 "watchAwake=$watchAwake updates=${it.helper != null} " +
                 (if (it.borrowed) "using OsmAnd's navigation service" else "own foreground=${it.inForeground}")
         }
@@ -503,32 +470,9 @@ class WearLocationService : Service() {
         fun hasActiveSession(): Boolean = live?.let { !it.destroyed && it.owner != null } == true
         /** Debug/test-only: the live watch-owned session used by the loopback alert trigger. */
         internal fun activeSession(): Pair<String, UUID>? = live?.let { if (it.destroyed) null else it.owner }
-        /** Main thread only. Widget control requires the live watch location session. */
+        /** Main thread only. Whether this watch session holds the location lease. */
         fun owns(node: String, id: UUID): Boolean = live?.let { !it.destroyed && it.owner == (node to id) } == true
 
-        /** Main thread only. Keep this already-running location FGS for recording. */
-        fun enableRecording(node: String, id: UUID): Boolean = live?.let {
-            if (it.destroyed || it.owner != (node to id)) {
-                false
-            } else {
-                WearOsPlugin.trace("recording from watch: location service kept for recording")
-                it.recordingFromWatch = true
-                it.recordingNode = node
-                // OsmAnd's recorder uses these fixes, so recording always runs at full rate.
-                it.updateRate()
-                true
-            }
-        } == true
-
-        /** Main thread only. Release the extra hold after Finish or a failed Start. */
-        fun disableRecording() {
-            live?.let {
-                WearOsPlugin.trace("recording from watch ended (lease=${it.owner != null})")
-                it.recordingFromWatch = false
-                it.recordingNode = null
-                if (it.owner == null) it.stopSelf() else it.updateRate()
-            }
-        }
         /**
          * Main thread only; node identity has already been checked by the authenticated transport.
          * [awake] is the watch display state; while it sleeps, phone location runs at a reduced rate.
@@ -559,8 +503,7 @@ class WearLocationService : Service() {
                 return if (current.activateSession(next)) { current.updateRate(); MapProtocol.SESSION_READY }
                     else failureStatus(next).also { WearOsPlugin.trace("session lease on idle service failed: ${statusName(it)}") }
             }
-            if (current != null && !current.destroyed && (current.owner?.first == node ||
-                    (current.owner == null && current.recordingFromWatch && current.recordingNode == node))) {
+            if (current != null && !current.destroyed && current.owner?.first == node) {
                 if (!OsmAndLocationProvider.isLocationPermissionAvailable(app)) {
                     WearOsPlugin.trace("session refused: location permission missing")
                     current.stopSelf()
@@ -586,7 +529,6 @@ class WearLocationService : Service() {
                 current == null -> "service not running"
                 current.destroyed -> "service stopping"
                 current.owner != null -> "service leased to another watch session"
-                current.recordingFromWatch -> "service held for recording from another watch"
                 else -> "service not claimable"
             } + "; earlier failure=${failed?.let { if (it.session == next) (if (it.foregroundRequired) "foreground required" else "retryable") else "other session" } ?: "none"}")
             failed = null
@@ -636,18 +578,9 @@ class WearLocationService : Service() {
             val holder = live?.takeIf { it.owner?.let { owner -> owner.first == node && (id == null || owner.second == id) } == true }
             WearOsPlugin.trace("location lease release: " + when {
                 holder == null -> "no matching lease"
-                holder.recordingFromWatch -> "lease ended; service kept for recording"
                 else -> "service stopping"
             })
-            holder?.let {
-                if (it.recordingFromWatch) {
-                    it.owner = null
-                    WearOsPlugin.latestLocation = null
-                    watchAwake = true
-                } else {
-                    it.stopSelf()
-                }
-            }
+            holder?.stopSelf()
         }
     }
 }

@@ -23,7 +23,6 @@ internal data class WearWidgetSnapshot(
     val activeProfile: String,
     val rows: List<Row>,
     val recordingState: RecordingState,
-    val startupDialog: Boolean,
     val etaMode: EtaMode,
 ) {
     enum class Kind { CURRENT_TIME, ALTITUDE_CURRENT, RECORDING_DISTANCE, TIME_TO_DESTINATION, DISTANCE_TO_DESTINATION }
@@ -201,8 +200,7 @@ internal data class WearWidgetSnapshot(
                 { orderFor(it.kind).order }, { orderFor(it.kind).visibility },
                 { it.kind.ordinal }))
 
-            return WearWidgetSnapshot(now, profile.stringKey, orderedRows, recordingState,
-                settings.SHOW_TRIP_REC_START_DIALOG.get(), etaMode)
+            return WearWidgetSnapshot(now, profile.stringKey, orderedRows, recordingState, etaMode)
         }
 
         fun routeProfile(app: OsmandApplication, now: Long): WidgetProtocol.Profile? {

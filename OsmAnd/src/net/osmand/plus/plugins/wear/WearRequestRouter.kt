@@ -33,7 +33,6 @@ internal class WearRequestRouter(
     private val widgetAdmission = AtomicBoolean()
     private val profileAdmission = AtomicBoolean()
     private val widgetActive = mutableSetOf<WidgetJob>()
-    private val recentWidgetActions = linkedMapOf<UUID, Long>()
     /** The last session-open line written; main thread only. */
     private var lastSessionLine: String? = null
 
@@ -129,33 +128,10 @@ internal class WearRequestRouter(
                             job.fail(WidgetProtocol.DENIED)
                             return@post
                         }
-                        job.finish(WidgetProtocol.encode(WidgetProtocol.ProfileReply(parsed.id, WidgetProtocol.OK, profile)))
+                        job.finish(WidgetProtocol.encode(WidgetProtocol.ProfileReply(parsed.id, WidgetProtocol.OK, profile,
+                            WearOsPlugin.motionGesturesEnabled(app), WearOsPlugin.pages(app))))
                     }
                 }
-            }
-        }
-        if (path == WidgetProtocol.ACTION_PATH) {
-            val action = WidgetProtocol.action(data) ?: return malformed("recording action")
-            return widgetCall(peer, action.session,
-                { WidgetProtocol.encode(WidgetProtocol.Result(action.id, it)) }, kind = "action") { job ->
-                val now = SystemClock.elapsedRealtime()
-                recentWidgetActions.entries.removeAll { now - it.value > 60_000 }
-                if (recentWidgetActions.containsKey(action.id)) {
-                    WearOsPlugin.trace("recording action ignored: repeated request")
-                    job.fail(WidgetProtocol.STALE)
-                    return@widgetCall
-                }
-                if (recentWidgetActions.size >= 64) recentWidgetActions.remove(recentWidgetActions.keys.first())
-                recentWidgetActions[action.id] = now
-                val status = runCatching { WearWidgetActions.perform(app, peer, action.session,
-                    action.command, action.expectedState) }
-                    .onFailure { WearOsPlugin.trace("recording action failed: ${LinkDiagnostics.describe(it)}") }
-                    .getOrDefault(WidgetProtocol.UNAVAILABLE)
-                val state = runCatching { WearWidgetSnapshot.read(app).recordingState.wire() }
-                    .getOrDefault(WidgetProtocol.INACTIVE)
-                WearOsPlugin.trace("recording action ${commandName(action.command)} (watch expected ${recordingName(action.expectedState)}): " +
-                    "${widgetStatus(status)}; recording now ${recordingName(state)}")
-                job.finish(WidgetProtocol.encode(WidgetProtocol.Result(action.id, status, state)))
             }
         }
         if (path == MapProtocol.SESSION_PATH) {
@@ -302,22 +278,6 @@ internal class WearRequestRouter(
         else -> "status $code"
     }
 
-    private fun commandName(command: Int) = when (command) {
-        WidgetProtocol.START -> "start"
-        WidgetProtocol.PAUSE -> "pause"
-        WidgetProtocol.RESUME -> "resume"
-        WidgetProtocol.FINISH -> "finish"
-        else -> "command $command"
-    }
-
-    private fun recordingName(state: Int) = when (state) {
-        WidgetProtocol.INACTIVE -> "not recording"
-        WidgetProtocol.RECORDING -> "recording"
-        WidgetProtocol.PAUSED -> "paused"
-        WidgetProtocol.SAVING -> "saving"
-        else -> "state $state"
-    }
-
     private fun durationBand(ms: Long) = when {
         ms < 1_000 -> "under 1 s"
         ms < 2_000 -> "1-2 s"
@@ -440,7 +400,7 @@ internal class WearRequestRouter(
                 row.labelColor, row.valueColor, row.accentColor, row.boldText, clean(row.sizeMode, 24))
         }
         return WidgetProtocol.Snapshot(id, WidgetProtocol.OK, capturedUtcMs, rows, recordingState.wire(),
-            startupDialog, WearOsPlugin.recordingControlsEnabled(), WearOsPlugin.motionGesturesEnabled(app))
+            WearOsPlugin.motionGesturesEnabled(app), WearOsPlugin.pages(app))
     }
 
     companion object {
