@@ -260,7 +260,11 @@ class WearBluetoothService : Service() {
                     if (session == null) {
                         if (attempts == 1 || attempts % 40 == 0) WearTestTransport.log("test alert waiting for session")
                     } else {
-                        val kind = if (pending.equals("recalc", true)) RouteAlertProtocol.ROUTE_RECALCULATED else RouteAlertProtocol.OFF_ROUTE
+                        val kind = when {
+                            pending.equals("recalc", true) -> RouteAlertProtocol.ROUTE_RECALCULATED
+                            pending.equals("finished", true) -> RouteAlertProtocol.NAVIGATION_FINISHED
+                            else -> RouteAlertProtocol.OFF_ROUTE
+                        }
                         val sent = sendAlert(RouteAlertProtocol.encode(RouteAlertProtocol.Alert(java.util.UUID.randomUUID(), session, kind)))
                         WearTestTransport.log(if (sent) "test alert sent" else "test alert send failed")
                         pending = ""

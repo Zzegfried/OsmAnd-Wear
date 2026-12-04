@@ -21,6 +21,7 @@ import net.osmand.plus.settings.fragments.SettingsScreenType
 class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
     val watchOffRoute = registerBooleanPreference("wear_watch_off_route", true).makeProfile()
     val watchRouteRecalculated = registerBooleanPreference("wear_watch_route_recalculated", true).makeProfile()
+    val watchNavigationFinished = registerBooleanPreference("wear_watch_navigation_finished", true).makeProfile()
     val watchLabelScale = registerIntPreference("wear_watch_label_scale_percent", 100).makeProfile()
     val watchInitialZoom = registerIntPreference("wear_watch_initial_zoom_offset", 0).makeProfile()
     val watchRuler = registerBooleanPreference("wear_watch_ruler", true).makeProfile()
@@ -109,6 +110,7 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
         private fun plugin() = net.osmand.plus.plugins.PluginsHelper.getPlugin(WearOsPlugin::class.java)
         fun offRouteEnabled(app: OsmandApplication) = plugin()?.watchOffRoute?.getModeValue(app.settings.applicationMode) ?: true
         fun routeRecalculatedEnabled(app: OsmandApplication) = plugin()?.watchRouteRecalculated?.getModeValue(app.settings.applicationMode) ?: true
+        fun navigationFinishedEnabled(app: OsmandApplication) = plugin()?.watchNavigationFinished?.getModeValue(app.settings.applicationMode) ?: true
         fun labelScale(app: OsmandApplication): Float = when (plugin()?.watchLabelScale?.getModeValue(app.settings.applicationMode)) {
             125 -> 1.25f
             150 -> 1.5f

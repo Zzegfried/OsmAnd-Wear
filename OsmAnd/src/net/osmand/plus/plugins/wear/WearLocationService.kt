@@ -27,7 +27,9 @@ import net.osmand.plus.activities.MapActivity
 import net.osmand.plus.helpers.LocationCallback
 import net.osmand.plus.helpers.LocationServiceHelper
 import net.osmand.plus.settings.enums.LocationSource
+import net.osmand.plus.routing.IRouteInformationListener
 import net.osmand.plus.routing.VoiceRouter
+import net.osmand.data.ValueHolder
 import java.util.UUID
 
 /** Keeps phone location available to the watch. */
@@ -59,13 +61,34 @@ class WearLocationService : Service() {
     private val voiceMessages = VoiceRouter.VoiceMessageListener { commands, played ->
         val kind = RouteAlertProtocol.voiceKind(commands, played, app.settings.VOICE_MUTE.get(),
             app.settings.SPEAK_ROUTE_RECALCULATION.get(), app.settings.SPEAK_ROUTE_DEVIATION.get())
+        if (kind != null) sendRouteAlert(kind)
+    }
+    /** Arrival is sent from OsmAnd's route-finished event, so it does not depend on voice guidance. */
+    private val routeEvents = object : IRouteInformationListener {
+        override fun newRouteIsCalculated(newRoute: Boolean, showToast: ValueHolder<Boolean>) = Unit
+        override fun routeWasCancelled() = Unit
+        override fun routeWasFinished() = sendRouteAlert(RouteAlertProtocol.NAVIGATION_FINISHED)
+    }
+
+    /** Sends one session-bound alert if the plugin and its per-kind setting allow it. Any thread. */
+    private fun sendRouteAlert(kind: Int) {
         val expected = owner
-        if (kind != null && expected == null) WearOsPlugin.trace("route alert not sent: no watch session")
-        if (kind != null && expected != null) main.post {
-            val name = if (kind == RouteAlertProtocol.OFF_ROUTE) "off route" else "route recalculated"
-            if (!destroyed && owner == expected && WearOsPlugin.allowed(app) &&
-                (kind != RouteAlertProtocol.OFF_ROUTE || WearOsPlugin.offRouteEnabled(app)) &&
-                (kind != RouteAlertProtocol.ROUTE_RECALCULATED || WearOsPlugin.routeRecalculatedEnabled(app))) {
+        if (expected == null) {
+            WearOsPlugin.trace("route alert not sent: no watch session")
+            return
+        }
+        main.post {
+            val name = when (kind) {
+                RouteAlertProtocol.OFF_ROUTE -> "off route"
+                RouteAlertProtocol.NAVIGATION_FINISHED -> "navigation finished"
+                else -> "route recalculated"
+            }
+            val enabled = when (kind) {
+                RouteAlertProtocol.OFF_ROUTE -> WearOsPlugin.offRouteEnabled(app)
+                RouteAlertProtocol.NAVIGATION_FINISHED -> WearOsPlugin.navigationFinishedEnabled(app)
+                else -> WearOsPlugin.routeRecalculatedEnabled(app)
+            }
+            if (!destroyed && owner == expected && WearOsPlugin.allowed(app) && enabled) {
                 val alert = RouteAlertProtocol.Alert(UUID.randomUUID(), expected.second, kind)
                 val sent = transport.sendRouteAlert(RouteAlertProtocol.encode(alert))
                 WearOsPlugin.trace("route alert $name: ${if (sent) "sent" else "not sent (watch not connected or queue full)"}")
@@ -100,6 +123,7 @@ class WearLocationService : Service() {
         ContextCompat.registerReceiver(this, disabled, IntentFilter(WearOsPlugin.DISABLED), ContextCompat.RECEIVER_NOT_EXPORTED)
         app.settings.LOCATION_SOURCE.addListener(sourceChanged)
         app.routingHelper.voiceRouter.addVoiceMessageListener(voiceMessages)
+        app.routingHelper.addListener(routeEvents)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -400,6 +424,7 @@ class WearLocationService : Service() {
         runCatching { helper?.removeLocationUpdates() }
         helper = null
         app.routingHelper.voiceRouter.removeVoiceMessageListener(voiceMessages)
+        app.routingHelper.removeListener(routeEvents)
         app.settings.LOCATION_SOURCE.removeListener(sourceChanged)
         unregisterReceiver(disabled)
         WearOsPlugin.latestLocation = null

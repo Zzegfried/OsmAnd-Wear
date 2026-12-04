@@ -54,6 +54,8 @@ class WearSettingsFragment : BaseSettingsFragment() {
             R.string.wear_watch_alerts_summary, plugin.watchOffRoute.getModeValue(selectedAppMode)))
         alerts.addPreference(toggle(plugin.watchRouteRecalculated.id, R.string.wear_watch_route_recalculated,
             R.string.wear_watch_alerts_summary, plugin.watchRouteRecalculated.getModeValue(selectedAppMode)))
+        alerts.addPreference(toggle(plugin.watchNavigationFinished.id, R.string.wear_watch_navigation_finished,
+            R.string.wear_watch_navigation_finished_summary, plugin.watchNavigationFinished.getModeValue(selectedAppMode)))
 
         val map = category(R.string.wear_watch_map_category)
         map.addPreference(choice(plugin.watchLabelScale.id, R.string.wear_watch_label_scale,

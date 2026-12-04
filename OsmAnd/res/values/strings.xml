@@ -27,6 +27,8 @@
     <string name="wear_watch_map_category">Watch map</string>
     <string name="wear_watch_activity_category">Watch controls</string>
     <string name="wear_watch_route_recalculated">Route-recalculation watch alerts</string>
+    <string name="wear_watch_navigation_finished">Navigation-finished watch alerts</string>
+    <string name="wear_watch_navigation_finished_summary">An alert is sent when OsmAnd reaches the route destination, with or without voice prompts. Watch notification settings control vibration.</string>
     <string name="wear_watch_alerts_summary">An alert is sent only when OsmAnd speaks the enabled prompt. Watch notification settings control vibration.</string>
     <string name="wear_watch_label_scale">Watch map label size</string>
     <string name="wear_watch_label_follow_phone">Follow phone</string>
