@@ -10,8 +10,8 @@ object WatchPages {
     const val CHART = 4
     const val ALL = MAP or INFO or CHART
 
-    /** Display order: Map, Info, Chart. */
-    val ORDER = listOf(MAP, INFO, CHART)
+    /** Display order: Info, Map, Chart. */
+    val ORDER = listOf(INFO, MAP, CHART)
 
     fun valid(pages: Int) = pages in 1..ALL
 }

@@ -40,9 +40,7 @@ data class MapReply(val id: UUID, val status: Int, val view: MapView? = null, va
     /** The profile's watch motion-gesture setting: tilt, flick and shake on the watch. */
     val motionGestures: Boolean = false,
     /** The profile's selected watch pages, a [WatchPages] bit set. */
-    val pages: Int = WatchPages.ALL,
-    /** Whether the watch shows its page buttons; when false, pages change only by swiping. */
-    val pageControls: Boolean = true) {
+    val pages: Int = WatchPages.ALL) {
     fun valid(): Boolean {
         if (!WatchPages.valid(pages)) return false
         if (clockText != null && (clockText.isBlank() || clockText.length > 24 || clockText.any { it.code < 0x20 || it.code == 0x7f })) return false
@@ -176,7 +174,7 @@ object MapProtocol {
             reply.rulerLabel?.let { writeFloat(reply.rulerRatio); writeUTF(it) }
             writeBoolean(true); base(reply.base!!)
             writeBoolean(reply.overlay != null); reply.overlay?.let { writeLong(it) }
-            writeBoolean(reply.motionGestures); writeByte(reply.pages); writeBoolean(reply.pageControls)
+            writeBoolean(reply.motionGestures); writeByte(reply.pages)
             reply.positionBearing?.let { writeInt(MOTION_MAGIC); writeFloat(it) }
             reply.clockText?.let { writeInt(CLOCK_MAGIC); writeUTF(it) }
         }
@@ -197,8 +195,7 @@ object MapProtocol {
         var result = if (status == OK) {
             require(readBoolean()); val base = base()
             val overlay = if (readBoolean()) readLong() else null
-            reply.copy(base = base, overlay = overlay, motionGestures = readBoolean(), pages = readUnsignedByte(),
-                pageControls = readBoolean())
+            reply.copy(base = base, overlay = overlay, motionGestures = readBoolean(), pages = readUnsignedByte())
         } else reply
         if (status == OK && available() > 0) {
             when (val marker = readInt()) {

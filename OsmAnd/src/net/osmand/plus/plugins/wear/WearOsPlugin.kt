@@ -30,8 +30,6 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
     /** The optional watch pages. Info has no setting: the phone always sends it as selected. */
     val watchPageMap = registerBooleanPreference("wear_watch_page_map", true).makeProfile()
     val watchPageChart = registerBooleanPreference("wear_watch_page_chart", true).makeProfile()
-    /** Hides the watch's page buttons, so pages change by swiping only. */
-    val watchHidePageControls = registerBooleanPreference("wear_watch_hide_page_controls", false).makeProfile()
     /** Diagnostic logging of the watch link on both devices; the watch follows this setting. */
     val diagnosticLogging = registerBooleanPreference("wear_diagnostic_logging", false).makeGlobal()
     private val diagnosticsChanged = net.osmand.StateChangedListener<Boolean> { applyDiagnostics("setting changed") }
@@ -131,9 +129,6 @@ class WearOsPlugin(app: OsmandApplication) : OsmandPlugin(app) {
             return WatchPages.INFO or (if (plugin.watchPageMap.getModeValue(mode)) WatchPages.MAP else 0) or
                 (if (plugin.watchPageChart.getModeValue(mode)) WatchPages.CHART else 0)
         }
-        /** Whether the watch shows its page buttons; swiping always changes page. */
-        fun pageControlsShown(app: OsmandApplication) =
-            plugin()?.watchHidePageControls?.getModeValue(app.settings.applicationMode) != true
         const val LOCATION_SERVICE = "net.osmand.plus.plugins.wear.WearLocationService"
         @Volatile internal var pendingLocation: Pair<String, UUID>? = null
         @Volatile internal var pendingLocationAt = 0L

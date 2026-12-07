@@ -51,8 +51,7 @@ object WidgetProtocol {
      * travel with it, so a watch that shows only the chart page still follows them.
      */
     data class ProfileReply(val id: UUID, val status: Int, val profile: Profile? = null,
-        val motionGestures: Boolean = false, val pages: Int = WatchPages.ALL,
-        val pageControls: Boolean = true) {
+        val motionGestures: Boolean = false, val pages: Int = WatchPages.ALL) {
         fun valid() = status in OK..PHONE_REQUIRED && WatchPages.valid(pages) && (profile == null ||
             (status == OK && profile.valid()))
     }
@@ -70,9 +69,7 @@ object WidgetProtocol {
         /** The profile's watch motion-gesture setting: tilt, flick and shake on the watch. */
         val motionGestures: Boolean = false,
         /** The profile's selected watch pages, a [WatchPages] bit set. */
-        val pages: Int = WatchPages.ALL,
-        /** Whether the watch shows its page buttons; when false, pages change only by swiping. */
-        val pageControls: Boolean = true) {
+        val pages: Int = WatchPages.ALL) {
         fun valid(): Boolean {
             if (!WatchPages.valid(pages)) return false
             if (status !in OK..PHONE_REQUIRED || recordingState !in INACTIVE..SAVING) return false
@@ -104,7 +101,7 @@ object WidgetProtocol {
         require(reply.valid())
         return write {
             writeInt(PROFILE_MAGIC); id(reply.id); writeByte(reply.status)
-            writeBoolean(reply.motionGestures); writeByte(reply.pages); writeBoolean(reply.pageControls)
+            writeBoolean(reply.motionGestures); writeByte(reply.pages)
             writeBoolean(reply.profile != null)
             reply.profile?.let { p ->
                 writeInt(p.totalMeters); writeInt(p.positionMeters); writeByte(p.points.size)
@@ -116,14 +113,14 @@ object WidgetProtocol {
     fun profileReply(bytes: ByteArray): ProfileReply? = read(bytes) {
         require(readInt() == PROFILE_MAGIC)
         val id = id(); val status = readUnsignedByte()
-        val motion = readBoolean(); val pages = readUnsignedByte(); val controls = readBoolean()
+        val motion = readBoolean(); val pages = readUnsignedByte()
         val profile = if (readBoolean()) {
             val total = readInt(); val position = readInt(); val size = readUnsignedByte()
             require(size in 2..128)
             Profile(total, position, (0 until size).map { readInt() to readInt() },
                 readUTF(), readUTF(), readUTF())
         } else null
-        ProfileReply(id, status, profile, motion, pages, controls).also { require(it.valid()) }
+        ProfileReply(id, status, profile, motion, pages).also { require(it.valid()) }
     }
 
     fun encode(snapshot: Snapshot): ByteArray {
@@ -139,7 +136,7 @@ object WidgetProtocol {
                     writeInt(row.labelColor); writeInt(row.valueColor); writeInt(row.accentColor)
                     writeBoolean(row.boldText); writeUTF(row.sizeMode)
                 }
-                writeBoolean(snapshot.motionGestures); writeByte(snapshot.pages); writeBoolean(snapshot.pageControls)
+                writeBoolean(snapshot.motionGestures); writeByte(snapshot.pages)
             }
         }
     }
@@ -153,7 +150,7 @@ object WidgetProtocol {
                 Row(readUnsignedByte(), readUTF(), readUTF(), readUTF(), readUTF(), readBoolean(),
                     readInt(), readInt(), readInt(), readBoolean(), readUTF())
             }
-            Snapshot(id, status, captured, rows, recording, readBoolean(), readUnsignedByte(), readBoolean())
+            Snapshot(id, status, captured, rows, recording, readBoolean(), readUnsignedByte())
         } else Snapshot(id, status)
         snapshot.also { require(it.valid()) }
     }
