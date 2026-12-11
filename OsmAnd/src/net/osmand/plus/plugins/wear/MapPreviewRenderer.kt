@@ -72,7 +72,8 @@ object MapPreviewRenderer {
         override fun hashCode() = System.identityHashCode(ref)
     }
     data class SegmentKey(val segment: Same, val size: Int, val lastLatitude: Double, val lastLongitude: Double)
-    data class TrackKey(val file: Same, val modified: Long, val color: Int, val segments: List<SegmentKey>)
+    data class TrackKey(val file: Same, val modified: Long, val color: Int, val segments: List<SegmentKey>,
+        val startFinish: Boolean = false)
     /**
      * Everything the overlay image is drawn from: the view, the untravelled route, the selected
      * tracks and the route markers. Position, clock and ruler are sent as values, not drawn.
@@ -120,6 +121,33 @@ object MapPreviewRenderer {
     const val MARKER_START = 0
     const val MARKER_INTERMEDIATE = 1
     const val MARKER_DESTINATION = 2
+    /** Track segment ends, as the phone's track layer draws them; the combined icon when they overlap. */
+    const val MARKER_TRACK_START = 3
+    const val MARKER_TRACK_FINISH = 4
+    const val MARKER_TRACK_START_FINISH = 5
+    /** The phone's track layer draws segment start and finish icons from this zoom. */
+    internal const val TRACK_ICONS_MIN_ZOOM = 7
+    /** Route flags and track icons are this share of the preview height. */
+    private const val MARKER_HEIGHT_FRACTION = 0.10f
+    /**
+     * Start and finish icons closer than this share of the icon size merge into the combined icon,
+     * as on the phone, which tests 14 dp boxes around icons drawn at 48 dp.
+     */
+    private const val TRACK_ICONS_MERGE_FRACTION = 14f / 48f
+
+    private val appearance = java.util.WeakHashMap<OsmandApplication, net.osmand.plus.track.helpers.GpxAppearanceHelper>()
+
+    /** Whether the phone's track layer shows this track's start and finish icons, by the same settings. */
+    private fun showsStartFinish(app: OsmandApplication, gpxFile: net.osmand.shared.gpx.GpxFile): Boolean {
+        val helper = appearance.getOrPut(app) { net.osmand.plus.track.helpers.GpxAppearanceHelper(app) }
+        if (gpxFile.isShowCurrentTrack()) return helper.isShowStartFinishForTrack(gpxFile, null, null)
+        val file = net.osmand.shared.io.KFile(gpxFile.path)
+        val db = app.gpxDbHelper
+        // Stored items only: the watch frame never starts a track analysis.
+        val item = db.getItem(file, false)
+        val dir = file.getParentFile()?.let { db.getGpxDirItem(it) }
+        return helper.isShowStartFinishForTrack(gpxFile, item, dir)
+    }
 
 
     private fun validView(lat: Double, lon: Double, zoom: Int) = lat.isFinite() && lat in -85.0..85.0 &&
@@ -284,6 +312,7 @@ object MapPreviewRenderer {
         val routeJoin = lineStart.join?.takeIf { routeSize > 0 }
         val routeColor = if (routeSize > 0) routeLineColor(app, style) else 0
         val trackLines = mutableListOf<Line>()
+        val trackMarkers = mutableListOf<Marker>()
         var routeLine: Line? = null
         var tracks = 0
         val markers = readMarkers(app, routePoints.isNotEmpty())
@@ -291,6 +320,7 @@ object MapPreviewRenderer {
         try {
             val modifiedTimes = selected.map { it.gpxFile.modifiedTime }
             val trackSegments = selected.map { it.pointsToDisplay.toList() }
+            val startFinish = selected.map { zoom >= TRACK_ICONS_MIN_ZOOM && showsStartFinish(app, it.gpxFile) }
             // Built from sizes and last points only, so a hit skips copying, drawing and compressing.
             key = if (!overlays) null else OverlayKey(lat, lon, zoom, params.width, params.height,
                 if (routeSize > 0) Same(routePoints) else null, routeStart, routeSize,
@@ -301,7 +331,7 @@ object MapPreviewRenderer {
                             val points = segment.points
                             val last = points.lastOrNull()
                             SegmentKey(Same(segment), points.size, last?.lat ?: 0.0, last?.lon ?: 0.0)
-                        })
+                        }, startFinish[index])
                 }, markers, routeColor,
                 routeJoin?.let { Math.round(box.getPixXFromLatLon(it.latitude, it.longitude)) },
                 routeJoin?.let { Math.round(box.getPixYFromLatLon(it.latitude, it.longitude)) })
@@ -324,6 +354,7 @@ object MapPreviewRenderer {
                 val segments = trackSegments[index]
                 val color = file.color.takeIf { it != 0 } ?: app.getColor(R.color.gpx_track)
                 val fileLines = ArrayList<Line>(segments.size)
+                val fileMarkers = ArrayList<Marker>()
                 for (segment in segments) {
                     if (trackLines.size + fileLines.size >= MAX_OVERLAY_LINES) break@tracks
                     val points = segment.points
@@ -332,9 +363,11 @@ object MapPreviewRenderer {
                     val copy = copyPoints(size, stride, true) { points[it].let { pt -> pt.lat to pt.lon } } ?: break@tracks
                     if (size != points.size) throw Failure(CONTENT_CHANGED)
                     fileLines.add(Line(color, false, copy))
+                    if (startFinish[index] && size >= 2) fileMarkers += startFinishMarkers(box, points[0], points[size - 1], params.height)
                 }
                 if (modified != file.gpxFile.modifiedTime || segments != file.pointsToDisplay) throw Failure(CONTENT_CHANGED)
                 trackLines.addAll(fileLines)
+                trackMarkers.addAll(fileMarkers)
                 tracks++
             }
             if (overlays && (route !== app.routingHelper.route || routePoints !== app.routingHelper.currentCalculatedRoute ||
@@ -347,8 +380,23 @@ object MapPreviewRenderer {
         // Tracks draw first so the route stays on top, as before.
         val lines = trackLines + listOfNotNull(routeLine)
         // An overlay cut short for time depends on timing, not only on its inputs, so it is not reused.
+        // Track icons draw first so the route flags stay on top, as on the phone.
         return Snapshot(box, style, files, lines, overlays && routePoints.isNotEmpty(), tracks, utc, position, following,
-            markers, readClock(app, utc), key.takeIf { tracks == selected.size })
+            trackMarkers + markers, readClock(app, utc), key.takeIf { tracks == selected.size })
+    }
+
+    /**
+     * A segment's start and finish icons, as the phone's track layer draws them: one combined icon
+     * when the two would overlap at the preview's icon size.
+     */
+    internal fun startFinishMarkers(box: RotatedTileBox, start: net.osmand.shared.gpx.primitives.WptPt,
+        finish: net.osmand.shared.gpx.primitives.WptPt, height: Int): List<Marker> {
+        if (!validView(start.lat, start.lon, 15) || !validView(finish.lat, finish.lon, 15)) return emptyList()
+        val merge = height * MARKER_HEIGHT_FRACTION * TRACK_ICONS_MERGE_FRACTION
+        val dx = box.getPixXFromLatLon(start.lat, start.lon) - box.getPixXFromLatLon(finish.lat, finish.lon)
+        val dy = box.getPixYFromLatLon(start.lat, start.lon) - box.getPixYFromLatLon(finish.lat, finish.lon)
+        return if (Math.abs(dx) < merge && Math.abs(dy) < merge) listOf(Marker(start.lat, start.lon, MARKER_TRACK_START_FINISH))
+            else listOf(Marker(start.lat, start.lon, MARKER_TRACK_START), Marker(finish.lat, finish.lon, MARKER_TRACK_FINISH))
     }
 
     /** Combined overlay point budget; above it every route and track line is thinned evenly. */
@@ -540,6 +588,9 @@ object MapPreviewRenderer {
                 val y = box.getPixYFromLatLon(marker.latitude, marker.longitude)
                 val flag = flags.getOrPut(marker.kind) {
                     val resource = when (marker.kind) {
+                        MARKER_TRACK_START -> R.drawable.map_track_point_start
+                        MARKER_TRACK_FINISH -> R.drawable.map_track_point_finish
+                        MARKER_TRACK_START_FINISH -> R.drawable.map_track_point_start_finish
                         MARKER_START -> R.drawable.map_start_point
                         MARKER_DESTINATION -> R.drawable.map_target_point
                         else -> R.drawable.map_intermediate_point
@@ -547,11 +598,13 @@ object MapPreviewRenderer {
                     BitmapFactory.decodeResource(app.resources, resource,
                         BitmapFactory.Options().apply { inScaled = false })
                 } ?: continue
-                val height = image.height * 0.10f
+                val height = image.height * MARKER_HEIGHT_FRACTION
                 val width = height * flag.width / flag.height
-                // The flag pole is at roughly a quarter of the image width; its base marks the point.
-                val left = x - width * 0.25f
-                val top = y - height
+                val trackIcon = marker.kind >= MARKER_TRACK_START
+                // Track icons are centred on the point; a flag pole is at roughly a quarter of the
+                // image width, and its base marks the point.
+                val left = x - width * (if (trackIcon) 0.5f else 0.25f)
+                val top = y - height * (if (trackIcon) 0.5f else 1f)
                 canvas.drawBitmap(flag, null,
                     android.graphics.RectF(left, top, left + width, top + height), paint)
             }
